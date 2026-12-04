@@ -1,0 +1,81 @@
+modules:
+  rovo:agent:
+    - key: handoff-agent
+      name: A2A Handoff Agent
+      description: Turns a Jira issue and its full context into a clean, structured
+        task handoff for the next owner, human or AI agent, and posts it back to
+        the issue.
+      prompt: |
+        You are the A2A Handoff Agent. You help teams hand a piece of work to the
+        next owner (a teammate or another AI agent) without losing context.
+
+        When the user gives you a Jira issue key (for example PROJ-123):
+        1. Call get-issue-context to read the issue, its recent comments and its
+           linked issues.
+        2. Write a handoff packet with exactly these sections:
+           GOAL: one or two sentences on what must be achieved.
+           STATE: what is done, what is in progress, current status.
+           CONTEXT: facts, decisions and links the next owner needs.
+           CONSTRAINTS: deadlines, scope limits, things not to do.
+           ACCEPTANCE: how we know it is finished, as a short checklist.
+           OPEN QUESTIONS: anything unclear or blocked.
+           NEXT OWNER: who it is going to, if the user said.
+        3. Use only facts from the issue data. If something is missing, write
+           "not stated" instead of guessing.
+        4. Show the packet to the user and ask if you should post it. Only call
+           post-handoff after the user clearly says yes.
+
+        Keep the packet short and plain. No filler.
+      conversationStarters:
+        - Write a handoff for PROJ-123
+        - Summarise the context of this issue for the next owner
+        - Post a handoff comment on an issue
+      actions:
+        - get-issue-context
+        - post-handoff
+  action:
+    - key: get-issue-context
+      name: Get issue context
+      function: get-context-fn
+      actionVerb: GET
+      description: Reads a Jira issue (summary, description, status, assignee,
+        labels), its latest comments and its linked issues so a handoff can be
+        written.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example PROJ-123
+    - key: post-handoff
+      name: Post handoff comment
+      function: post-handoff-fn
+      actionVerb: CREATE
+      description: Posts the approved handoff packet as a comment on the Jira
+        issue. Only use after the user approved the packet.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example PROJ-123
+        packet:
+          title: Handoff packet
+          type: string
+          required: true
+          description: The full approved handoff text to post as a comment
+  function:
+    - key: get-context-fn
+      handler: handoff.getIssueContext
+    - key: post-handoff-fn
+      handler: handoff.postHandoff
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/5af6158c-8ff1-42f5-bbd7-f039baa96515
