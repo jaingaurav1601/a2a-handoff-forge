@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Text, Button, Stack, SectionMessage, Code } from '@forge/react';
+import ForgeReconciler, { Text, Button, Stack, SectionMessage } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const App = () => {
@@ -17,7 +17,7 @@ const App = () => {
   return (
     <Stack space="space.100">
       <Text>Handoff packet for {draft.key}. Review it, then post.</Text>
-      <Code text={draft.packet} />
+      {draft.packet.split("\n").map((l, i) => <Text key={i}>{l}</Text>)}
       <Button appearance="primary" onClick={post}>Post handoff comment</Button>
       {status ? <Text>{status}</Text> : null}
     </Stack>
