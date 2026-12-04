@@ -1,4 +1,12 @@
 modules:
+  jira:issuePanel:
+    - key: handoff-panel
+      title: A2A Handoff
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+      resource: main
+      render: native
+      resolver:
+        function: resolver-fn
   rovo:agent:
     - key: handoff-agent
       name: A2A Handoff Agent
@@ -65,10 +73,15 @@ modules:
           required: true
           description: The full approved handoff text to post as a comment
   function:
+    - key: resolver-fn
+      handler: resolver.handler
     - key: get-context-fn
       handler: handoff.getIssueContext
     - key: post-handoff-fn
       handler: handoff.postHandoff
+resources:
+  - key: main
+    path: src/frontend/index.jsx
 permissions:
   scopes:
     - read:jira-work
