@@ -72,6 +72,11 @@ modules:
           type: string
           required: true
           description: The full approved handoff text to post as a comment
+  webtrigger:
+    - key: handoff-wt
+      function: handoff-wt-fn
+      response:
+        type: dynamic
   function:
     - key: resolver-fn
       handler: resolver.handler
@@ -79,6 +84,8 @@ modules:
       handler: handoff.getIssueContext
     - key: post-handoff-fn
       handler: handoff.postHandoff
+    - key: handoff-wt-fn
+      handler: handoff.webtriggerHandler
 resources:
   - key: main
     path: src/frontend/index.jsx

@@ -1,32 +1,20 @@
 import api, { route } from '@forge/api';
-
-// Turn Atlassian Document Format (ADF) into plain text so the agent can read it.
-function adfToText(node) {
-  if (!node) return '';
-  if (typeof node === 'string') return node;
-  if (node.type === 'text') return node.text || '';
-  const inner = (node.content || []).map(adfToText).join(node.type === 'doc' ? '\n' : '');
-  return ['paragraph', 'heading', 'listItem'].includes(node.type) ? inner + '\n' : inner;
-}
-
-// Only accept keys that look like real Jira issue keys.
-function cleanKey(key) {
-  const k = String(key || '').trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(k)) throw new Error('That is not a valid issue key.');
-  return k;
-}
+import { adfToText, cleanKey, buildPacket, packetToA2A } from './lib/packet';
 
 // Action 1: read the issue, its latest comments and its links.
-export async function getIssueContext(payload) {
+// Webtriggers have no user context, so they read as the app; the panel and
+// the Rovo agent read as the user.
+export async function getIssueContext(payload, { asApp = false } = {}) {
   const key = cleanKey(payload.issueKey);
-  const res = await api.asUser().requestJira(
+  const caller = asApp ? api.asApp() : api.asUser();
+  const res = await caller.requestJira(
     route`/rest/api/3/issue/${key}?fields=summary,description,status,assignee,labels,priority,duedate,issuelinks`
   );
   if (!res.ok) return { error: `Could not read ${key} (HTTP ${res.status}).` };
   const issue = await res.json();
   const f = issue.fields;
 
-  const cRes = await api.asUser().requestJira(
+  const cRes = await caller.requestJira(
     route`/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=10`
   );
   const comments = cRes.ok
@@ -55,10 +43,16 @@ export async function getIssueContext(payload) {
 }
 
 // Action 2: post the approved packet as a comment, as the current user.
+// The comment carries the human-readable packet plus the machine-readable
+// A2A handoff artifact (JSON, rebuilt from live issue facts) in a code block.
 export async function postHandoff(payload) {
   const key = cleanKey(payload.issueKey);
   const packet = String(payload.packet || '').trim().slice(0, 20000);
   if (!packet) return { error: 'The handoff packet is empty.' };
+
+  const ctx = await getIssueContext({ issueKey: key }, { asApp: true });
+  if (ctx.error) return { error: ctx.error };
+  const a2a = packetToA2A(ctx, packet);
 
   const body = {
     type: 'doc',
@@ -69,6 +63,12 @@ export async function postHandoff(payload) {
         type: 'paragraph',
         content: [{ type: 'text', text: line }],
       })),
+      { type: 'heading', attrs: { level: 4 }, content: [{ type: 'text', text: 'A2A handoff artifact (a2a-handoff/1.0)' }] },
+      {
+        type: 'codeBlock',
+        attrs: { language: 'json' },
+        content: [{ type: 'text', text: JSON.stringify(a2a, null, 2) }],
+      },
     ],
   };
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment`, {
@@ -78,4 +78,41 @@ export async function postHandoff(payload) {
   });
   if (!res.ok) return { error: `Could not post to ${key} (HTTP ${res.status}).` };
   return { posted: true, issue: key };
+}
+
+// Webtrigger: return the current A2A handoff artifact for an issue as JSON.
+// GET <webtrigger-url>?issueKey=PROJ-123
+export async function webtriggerHandler(event) {
+  const qp = event.queryParameters || {};
+  const issueKey = Array.isArray(qp.issueKey) ? qp.issueKey[0] : qp.issueKey;
+  if (!issueKey) {
+    return {
+      statusCode: 400,
+      headers: { 'Content-Type': ['application/json'] },
+      body: JSON.stringify({ error: 'Pass ?issueKey=PROJ-123' }),
+    };
+  }
+  let ctx;
+  try {
+    ctx = await getIssueContext({ issueKey }, { asApp: true });
+  } catch (e) {
+    return {
+      statusCode: 400,
+      headers: { 'Content-Type': ['application/json'] },
+      body: JSON.stringify({ error: e.message }),
+    };
+  }
+  if (ctx.error) {
+    return {
+      statusCode: 502,
+      headers: { 'Content-Type': ['application/json'] },
+      body: JSON.stringify({ error: ctx.error }),
+    };
+  }
+  const a2a = packetToA2A(ctx, buildPacket(ctx));
+  return {
+    statusCode: 200,
+    headers: { 'Content-Type': ['application/json'] },
+    body: JSON.stringify(a2a, null, 2),
+  };
 }
